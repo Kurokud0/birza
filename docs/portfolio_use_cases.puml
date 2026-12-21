@@ -1,0 +1,28 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 18
+skinparam dpi 180
+skinparam linetype ortho
+
+actor "Аналитик" as Analyst
+actor "Администратор" as Admin
+Admin --|> Analyst
+rectangle "Система управления данными портфеля" {
+  usecase "Вести портфели\nи версии настроек" as Portfolio
+  usecase "Рассчитать историю\nпортфеля" as History
+  usecase "Просмотреть результат,\nCSV и модельный прогноз" as Result
+  usecase "Управлять обновлениями\nрыночных данных" as Update
+  usecase "Войти в систему" as Login
+  usecase "Просмотреть историю\nзаданий и журнал" as Logs
+}
+Analyst -- Portfolio
+Analyst -- History
+Analyst -- Result
+Admin -- Update
+Analyst -- Login
+Analyst -- Logs
+@enduml
