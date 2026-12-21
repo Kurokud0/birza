@@ -7,3 +7,9 @@ __pycache__/
 local_db.json
 research_runs/
 data_snapshots/
+
+# Единый локальный файл с паролем БД и токеном
+settings.json
+
+# Локальные документы, рендеры и материалы проверки; не исходники приложения
+report_work/
