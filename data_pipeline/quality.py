@@ -1,43 +1,15 @@
 from datetime import datetime
 
 from portfolio_app.db import get_connection
+from portfolio_app.settings import DATA, TICKERS
 
+CURRENCIES = DATA["currencies"]
 
-TICKERS = [
-    "SBER",
-    "GAZP",
-    "LKOH",
-    "GMKN",
-    "YDEX",
-    "ROSN",
-    "NVTK",
-    "TATN",
-    "MGNT",
-    "MTSS",
-    "MOEX",
-    "VTBR",
-    "AFLT",
-    "ALRS",
-    "CHMF",
-    "NLMK",
-    "PLZL",
-    "PHOR",
-    "SNGS",
-    "SNGSP",
-    "TCSG",
-    "OZON",
-    "RUAL",
-    "PIKK",
-    "IRAO",
-]
+METALS = DATA["metals"]
 
-CURRENCIES = ["USD", "EUR", "CNY", "GBP", "JPY", "CHF", "TRY", "AED", "KZT", "INR"]
+MATURITIES = DATA["maturities"]
 
-METALS = ["GOLD", "SILVER", "PLATINUM", "PALLADIUM"]
-
-MATURITIES = [0.25, 0.5, 0.75, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0]
-
-INDICES = ["IMOEX"]
+INDICES = DATA["indices"]
 
 
 def save_result(table, check, checked, bad, status, details):
@@ -403,70 +375,6 @@ def check_zcyc():
     )
 
 
-def check_fundamentals():
-    print("\nФУНДАМЕНТАЛЬНЫЕ ДАННЫЕ")
-
-    run_check(
-        "core.fundamentals",
-        "null_keys",
-        """
-        SELECT
-            COUNT(*),
-            COUNT(*) FILTER (
-                WHERE instrument_id IS NULL
-                   OR ticker IS NULL
-                   OR report_year IS NULL
-                   OR period_end IS NULL
-            )
-        FROM core.fundamentals
-        """,
-        "Проверка обязательных полей",
-    )
-
-    run_check(
-        "core.fundamentals",
-        "duplicates",
-        """
-        SELECT
-            COUNT(*),
-            COUNT(*) - COUNT(
-                DISTINCT (instrument_id, report_year)
-            )
-        FROM core.fundamentals
-        """,
-        "Проверка уникальности instrument_id + report_year",
-    )
-
-    run_check(
-        "core.fundamentals",
-        "invalid_pb",
-        """
-        SELECT
-            COUNT(*),
-            COUNT(*) FILTER (
-                WHERE pb IS NOT NULL AND pb <= 0
-            )
-        FROM core.fundamentals
-        """,
-        "Проверка P/B",
-    )
-
-    run_check(
-        "core.fundamentals",
-        "invalid_market_cap",
-        """
-        SELECT
-            COUNT(*),
-            COUNT(*) FILTER (
-                WHERE market_cap IS NOT NULL
-                  AND market_cap <= 0
-            )
-        FROM core.fundamentals
-        """,
-        "Проверка рыночной капитализации",
-    )
-
-
 def check_market_daily():
     print("\nДНЕВНАЯ РЫНОЧНАЯ ВИТРИНА")
 
@@ -546,7 +454,6 @@ def main():
     check_metals()
     check_key_rate()
     check_zcyc()
-    check_fundamentals()
     check_market_daily()
 
     print("ПРОВЕРКА ЗАВЕРШЕНА")

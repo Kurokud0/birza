@@ -1,51 +1,7 @@
 from datetime import datetime
 
 from portfolio_app.db import get_connection
-
-
-CREATE_FUNDAMENTALS = """
-CREATE SCHEMA IF NOT EXISTS staging;
-CREATE SCHEMA IF NOT EXISTS core;
-
-CREATE TABLE IF NOT EXISTS staging.finam_fundamentals (
-    ticker VARCHAR(20) NOT NULL,
-    report_year INTEGER NOT NULL,
-    period_end DATE NOT NULL,
-    net_income DOUBLE PRECISION,
-    assets DOUBLE PRECISION,
-    equity DOUBLE PRECISION,
-    pb DOUBLE PRECISION,
-    market_cap DOUBLE PRECISION,
-    book_to_market DOUBLE PRECISION,
-    profitability DOUBLE PRECISION,
-    investment DOUBLE PRECISION,
-    source_url TEXT,
-    loaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (ticker, report_year)
-);
-
-CREATE TABLE IF NOT EXISTS core.fundamentals (
-    instrument_id INTEGER NOT NULL,
-    ticker VARCHAR(20) NOT NULL,
-    report_year INTEGER NOT NULL,
-    period_end DATE NOT NULL,
-    net_income DOUBLE PRECISION,
-    assets DOUBLE PRECISION,
-    equity DOUBLE PRECISION,
-    pb DOUBLE PRECISION,
-    market_cap DOUBLE PRECISION,
-    book_to_market DOUBLE PRECISION,
-    profitability DOUBLE PRECISION,
-    investment DOUBLE PRECISION,
-    source_url TEXT,
-    loaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (instrument_id, report_year),
-    CONSTRAINT fk_fundamentals_instrument
-        FOREIGN KEY (instrument_id)
-        REFERENCES core.instruments(instrument_id)
-);
-"""
-
+from portfolio_app.settings import COMPANIES
 
 QUERIES = [
     (
@@ -170,72 +126,12 @@ QUERIES = [
         """,
     ),
     (
-        "staging.finam_fundamentals",
-        """
-        INSERT INTO staging.finam_fundamentals (
-            ticker, report_year, period_end,
-            net_income, assets, equity,
-            pb, market_cap, book_to_market,
-            profitability, investment,
-            source_url, loaded_at
-        )
-        SELECT
-            ticker, report_year, period_end,
-            net_income, assets, equity,
-            pb, market_cap, book_to_market,
-            profitability, investment,
-            source_url, CURRENT_TIMESTAMP
-        FROM raw.finam_fundamentals
-        WHERE ticker IS NOT NULL
-          AND report_year IS NOT NULL
-          AND period_end IS NOT NULL
-        ON CONFLICT (ticker, report_year)
-        DO UPDATE SET
-            period_end = EXCLUDED.period_end,
-            net_income = EXCLUDED.net_income,
-            assets = EXCLUDED.assets,
-            equity = EXCLUDED.equity,
-            pb = EXCLUDED.pb,
-            market_cap = EXCLUDED.market_cap,
-            book_to_market = EXCLUDED.book_to_market,
-            profitability = EXCLUDED.profitability,
-            investment = EXCLUDED.investment,
-            source_url = EXCLUDED.source_url,
-            loaded_at = CURRENT_TIMESTAMP
-        """,
-    ),
-    (
         "core.instruments",
         """
         INSERT INTO core.instruments (
             ticker, instrument_name, market, currency
         )
-        VALUES
-            ('SBER', 'Сбербанк', 'MOEX', 'RUB'),
-            ('GAZP', 'Газпром', 'MOEX', 'RUB'),
-            ('LKOH', 'ЛУКОЙЛ', 'MOEX', 'RUB'),
-            ('GMKN', 'Норникель', 'MOEX', 'RUB'),
-            ('YDEX', 'Яндекс', 'MOEX', 'RUB'),
-            ('ROSN', 'Роснефть', 'MOEX', 'RUB'),
-            ('NVTK', 'Новатэк', 'MOEX', 'RUB'),
-            ('TATN', 'Татнефть', 'MOEX', 'RUB'),
-            ('MGNT', 'Магнит', 'MOEX', 'RUB'),
-            ('MTSS', 'МТС', 'MOEX', 'RUB'),
-            ('MOEX', 'Московская биржа', 'MOEX', 'RUB'),
-            ('VTBR', 'ВТБ', 'MOEX', 'RUB'),
-            ('AFLT', 'Аэрофлот', 'MOEX', 'RUB'),
-            ('ALRS', 'Алроса', 'MOEX', 'RUB'),
-            ('CHMF', 'Северсталь', 'MOEX', 'RUB'),
-            ('NLMK', 'НЛМК', 'MOEX', 'RUB'),
-            ('PLZL', 'Полюс', 'MOEX', 'RUB'),
-            ('PHOR', 'ФосАгро', 'MOEX', 'RUB'),
-            ('SNGS', 'Сургутнефтегаз', 'MOEX', 'RUB'),
-            ('SNGSP', 'Сургутнефтегаз-п', 'MOEX', 'RUB'),
-            ('TCSG', 'Т-Технологии', 'MOEX', 'RUB'),
-            ('OZON', 'Ozon', 'MOEX', 'RUB'),
-            ('RUAL', 'Русал', 'MOEX', 'RUB'),
-            ('PIKK', 'ПИК', 'MOEX', 'RUB'),
-            ('IRAO', 'Интер РАО', 'MOEX', 'RUB')
+        VALUES (%s, %s, 'MOEX', 'RUB')
         ON CONFLICT (ticker)
         DO UPDATE SET
             instrument_name = EXCLUDED.instrument_name,
@@ -337,78 +233,6 @@ QUERIES = [
         """,
     ),
     (
-        "core.fundamentals",
-        """
-        INSERT INTO core.fundamentals (
-            instrument_id, ticker, report_year, period_end,
-            net_income, assets, equity,
-            pb, market_cap, book_to_market,
-            profitability, investment,
-            source_url, loaded_at
-        )
-        SELECT
-            i.instrument_id,
-            s.ticker,
-            s.report_year,
-            s.period_end,
-            NULLIF(s.net_income, 'NaN'::DOUBLE PRECISION),
-            NULLIF(s.assets, 'NaN'::DOUBLE PRECISION),
-            NULLIF(s.equity, 'NaN'::DOUBLE PRECISION),
-
-            CASE
-                WHEN s.equity > 0
-                 AND s.pb > 0
-                 AND s.pb != 'NaN'::DOUBLE PRECISION
-                THEN s.pb
-            END,
-
-            CASE
-                WHEN s.equity > 0
-                 AND s.market_cap > 0
-                 AND s.market_cap != 'NaN'::DOUBLE PRECISION
-                THEN s.market_cap
-            END,
-
-            CASE
-                WHEN s.equity > 0
-                 AND s.book_to_market > 0
-                 AND s.book_to_market != 'NaN'::DOUBLE PRECISION
-                THEN s.book_to_market
-            END,
-
-            CASE
-                WHEN s.equity > 0
-                 AND s.profitability != 'NaN'::DOUBLE PRECISION
-                THEN s.profitability
-            END,
-
-            CASE
-                WHEN s.investment != 'NaN'::DOUBLE PRECISION
-                THEN s.investment
-            END,
-
-            s.source_url,
-            CURRENT_TIMESTAMP
-        FROM staging.finam_fundamentals s
-        JOIN core.instruments i
-            ON i.ticker = s.ticker
-        ON CONFLICT (instrument_id, report_year)
-        DO UPDATE SET
-            ticker = EXCLUDED.ticker,
-            period_end = EXCLUDED.period_end,
-            net_income = EXCLUDED.net_income,
-            assets = EXCLUDED.assets,
-            equity = EXCLUDED.equity,
-            pb = EXCLUDED.pb,
-            market_cap = EXCLUDED.market_cap,
-            book_to_market = EXCLUDED.book_to_market,
-            profitability = EXCLUDED.profitability,
-            investment = EXCLUDED.investment,
-            source_url = EXCLUDED.source_url,
-            loaded_at = CURRENT_TIMESTAMP
-        """,
-    ),
-    (
         "mart.market_daily",
         """
         INSERT INTO mart.market_daily (
@@ -472,46 +296,6 @@ def log_transform(cursor, table, start_time, status, rows, error=None):
     )
 
 
-def print_fundamentals_stats(cursor):
-    cursor.execute(
-        """
-        SELECT
-            COUNT(*),
-            COUNT(DISTINCT ticker),
-            MIN(report_year),
-            MAX(report_year),
-            COUNT(*) FILTER (WHERE equity <= 0),
-            COUNT(*) FILTER (WHERE pb IS NOT NULL),
-            COUNT(*) FILTER (WHERE book_to_market IS NOT NULL),
-            COUNT(*) FILTER (WHERE profitability IS NOT NULL),
-            COUNT(*) FILTER (WHERE investment IS NOT NULL)
-        FROM core.fundamentals
-        """
-    )
-
-    (
-        rows,
-        companies,
-        min_year,
-        max_year,
-        invalid_equity,
-        valid_pb,
-        valid_bm,
-        valid_profitability,
-        valid_investment,
-    ) = cursor.fetchone()
-
-    print("\nФУНДАМЕНТАЛЬНЫЕ ДАННЫЕ")
-    print(f"Строк: {rows}")
-    print(f"Компаний: {companies}")
-    print(f"Период: {min_year}–{max_year}")
-    print(f"Собственный капитал <= 0: {invalid_equity}")
-    print(f"Валидный P/B: {valid_pb}")
-    print(f"Валидный Book-to-Market: {valid_bm}")
-    print(f"Валидная Profitability: {valid_profitability}")
-    print(f"Инвестиции: {valid_investment}")
-
-
 def main():
     print("ЗАПУСК TRANSFORM")
 
@@ -519,13 +303,14 @@ def main():
 
     try:
         with connection.cursor() as cursor:
-            cursor.execute(CREATE_FUNDAMENTALS)
-
             for table, query in QUERIES:
                 start_time = datetime.now()
 
                 try:
-                    cursor.execute(query)
+                    if table == "core.instruments":
+                        cursor.executemany(query, list(COMPANIES.items()))
+                    else:
+                        cursor.execute(query)
                     rows = cursor.rowcount
 
                     log_transform(cursor, table, start_time, "SUCCESS", rows)
@@ -535,8 +320,6 @@ def main():
                 except Exception as error:
                     log_transform(cursor, table, start_time, "FAILED", 0, str(error))
                     raise
-
-            print_fundamentals_stats(cursor)
 
         connection.commit()
 

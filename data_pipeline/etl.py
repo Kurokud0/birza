@@ -1,65 +1,35 @@
-from datetime import date, timedelta, datetime
-from portfolio_app.cli import RussianArgumentParser
+from datetime import date, datetime, timedelta
 from time import sleep
+
 from psycopg2 import sql
-
-from portfolio_app.db import get_connection
-
-from data_pipeline.moex import (
-    load_data_moex,
-    save_to_raw,
-    load_data_index,
-    save_index_to_raw,
-)
 
 from data_pipeline.cbr import (
     load_data_cbr,
-    load_data_metals,
     load_data_key_rate,
+    load_data_metals,
     load_data_zcyc,
     save_currency_to_raw,
-    save_metals_to_raw,
     save_key_rate_to_raw,
+    save_metals_to_raw,
     save_zcyc_to_raw,
 )
+from data_pipeline.moex import (
+    load_data_index,
+    load_data_moex,
+    save_index_to_raw,
+    save_to_raw,
+)
+from portfolio_app.cli import RussianArgumentParser
+from portfolio_app.db import get_connection
+from portfolio_app.settings import DATA, TICKERS
+
+CURRENCIES = DATA["currencies"]
 
 
-TICKERS = [
-    "SBER",
-    "GAZP",
-    "LKOH",
-    "GMKN",
-    "YDEX",
-    "ROSN",
-    "NVTK",
-    "TATN",
-    "MGNT",
-    "MTSS",
-    "MOEX",
-    "VTBR",
-    "AFLT",
-    "ALRS",
-    "CHMF",
-    "NLMK",
-    "PLZL",
-    "PHOR",
-    "SNGS",
-    "SNGSP",
-    "TCSG",
-    "OZON",
-    "RUAL",
-    "PIKK",
-    "IRAO",
-]
+INDICES = DATA["indices"]
 
 
-CURRENCIES = ["USD", "EUR", "CNY", "GBP", "JPY", "CHF", "TRY", "AED", "KZT", "INR"]
-
-
-INDICES = ["IMOEX"]
-
-
-DEFAULT_START = date(2020, 1, 1)
+DEFAULT_START = date.fromisoformat(DATA["start"])
 RETRY_ATTEMPTS = 3
 RETRY_DELAYS = [2, 5, 10]
 FULL_RELOAD = False

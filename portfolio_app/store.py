@@ -1,15 +1,14 @@
 """Неизменяемые результаты экспериментов, отдельно от старых таблиц"""
 
-import json
-import hashlib
 import base64
-import zlib
-from pathlib import Path
+import hashlib
+import json
 import platform
+import zlib
 from importlib.metadata import distributions
+from pathlib import Path
 from uuid import uuid4
 
-import pandas as pd
 from psycopg2.extras import Json, execute_values
 
 from portfolio_app.db import get_connection
@@ -64,6 +63,12 @@ def save_experiment(experiment, frames, config, connection=None):
         for pattern in [
             "*.py",
             "portfolio_app/*.py",
+            "portfolio_app/*.sql",
+            "web_app/*.py",
+            "web_app/templates/*.html",
+            "web_app/static/*.js",
+            "web_app/static/*.css",
+            "web_app/static/*.svg",
             "data_pipeline/*.py",
             "research/*.py",
             "tools/*.py",
@@ -139,11 +144,3 @@ def save_experiment(experiment, frames, config, connection=None):
         if owns_connection:
             conn.close()
     return run_id
-
-
-def metrics_frame(metrics):
-    return (
-        pd.DataFrame.from_dict(metrics, orient="index")
-        .rename_axis("portfolio_name")
-        .reset_index()
-    )

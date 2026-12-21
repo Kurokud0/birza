@@ -5,6 +5,7 @@ import pandas as pd
 from sklearn.covariance import LedoitWolf
 
 from portfolio_app.math import solve_mean_variance
+
 from .cash import CashCurve
 from .dividends import DividendLedger
 
@@ -65,10 +66,9 @@ class PortfolioSimulation:
                 index="trading_date", columns="ticker", values=column
             ).reindex(index=self.calendar, columns=self.tickers)
 
-        self.closes, self.opens, self.volumes = (
+        self.closes, self.opens = (
             pivot("close"),
             pivot("open"),
-            pivot("volume"),
         )
         self.marks = (
             self.closes.ffill()
@@ -181,9 +181,7 @@ class PortfolioSimulation:
         self.close_quote = self.marks.loc[self.date].to_numpy(float)
         if np.any((self.units != 0) & ~np.isfinite(self.close_quote)):
             raise ValueError("Для имеющейся позиции отсутствует оценка стоимости")
-        self.tradeable = np.isfinite(self.open_quote) & (
-            self.volumes.loc[self.date].fillna(0).to_numpy() > 0
-        )
+        self.tradeable = np.isfinite(self.open_quote)
         self.traded = 0.0
         self.cost = 0.0
 
@@ -194,15 +192,16 @@ class PortfolioSimulation:
         )
         if not due:
             return False
-        self.available = (
-            self.marks.loc[self.decision].notna().to_numpy() & self.tradeable
-        )
+        self.available = self.marks.loc[self.decision].notna().to_numpy()
+        if not self.available.any():
+            return False
         if self.config.method == "min_variance":
             history = self.history_returns.loc[: self.decision].tail(
                 self.config.lookback
             )
             self.available &= history.notna().sum().to_numpy() >= 60
-        if np.any((self.units != 0) & ~self.tradeable) or not self.tradeable.any():
+        # Состав выбирается по прошлой сессии; без цены открытия переносим исполнение.
+        if np.any(((self.units != 0) | self.available) & ~self.tradeable) or not self.tradeable.any():
             return False
         if self.available.sum() * self.config.max_weight < self.config.exposure - 1e-10:
             raise ValueError(
@@ -279,21 +278,28 @@ class PortfolioSimulation:
         liquid_nav = float(self.cash + self.stock_values.sum())
         # Перед расчётом количества акций резервируем издержки в стоимости портфеля.
         fee_rate = self.config.commission + self.config.slippage
-        post_cost_nav = liquid_nav
+        # Считаем в долях капитала: точность не должна зависеть от суммы в рублях.
+        current_weights = self.stock_values / liquid_nav
+        post_cost_share = 1.0
         for _ in range(100):
-            desired = target * post_cost_nav
-            estimate = fee_rate * np.abs(desired - self.stock_values).sum()
-            updated = liquid_nav - estimate
-            if abs(updated - post_cost_nav) < 1e-9 * max(self.nav, 1):
-                post_cost_nav = updated
+            estimate = (
+                fee_rate * np.abs(target * post_cost_share - current_weights).sum()
+            )
+            updated = 1.0 - estimate
+            if abs(updated - post_cost_share) <= 4 * np.finfo(float).eps:
+                post_cost_share = min(updated, post_cost_share)
                 break
-            post_cost_nav = updated
-        desired = target * post_cost_nav
+            post_cost_share = updated
+        else:
+            raise ValueError("Не удалось согласовать сумму покупок и издержек")
+        desired = target * (liquid_nav * post_cost_share)
         change = desired - self.stock_values
         self.traded = float(np.abs(change).sum())
         self.cost = self.traded * fee_rate
         self.cash -= float(change.sum()) + self.cost
-        if self.cash < -1e-6:
+        # Допускается только погрешность суммирования float, а не заёмные средства.
+        cash_tolerance = max(1e-8, 32 * np.spacing(liquid_nav))
+        if self.cash < -cash_tolerance:
             raise ValueError("Недостаточно доступных денежных средств")
         self.cash = max(0.0, self.cash)
         for i in range(len(self.tickers)):
@@ -374,6 +380,12 @@ class PortfolioSimulation:
             "cagr": float((curve[-1] / self.config.capital) ** (1 / years) - 1),
             "max_drawdown": float(drawdown.min()),
             "cost": float(daily.cost.sum()),
+            "profit": float(curve[-1] - self.config.capital),
+            "dividend_income": float(daily.dividend_income.sum()),
+            "cash_income": float(daily.cash_income.sum()),
+            "best_session_return": float(returns.max()),
+            "worst_session_return": float(returns.min()),
+            "positive_sessions_fraction": float(np.mean(returns > 0)),
             "volatility": float(np.std(returns, ddof=1) * np.sqrt(sessions_per_year)),
             "sharpe_excess_cash": float(
                 np.mean(excess) / excess_std * np.sqrt(sessions_per_year)

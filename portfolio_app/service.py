@@ -1,14 +1,16 @@
-"""Сервис БД для командной строки и будущего веб-интерфейса."""
+"""Сервис БД для командной строки и веб-интерфейса."""
 
-from pathlib import Path
-import hashlib
 import base64
+import hashlib
 import zlib
+from pathlib import Path
 from uuid import UUID, uuid4
 
+from psycopg2.errors import CheckViolation
 from psycopg2.extras import Json, RealDictCursor
 
 from portfolio_app.db import get_connection
+
 from .config import PortfolioConfig
 
 DATA_ROOT = Path(__file__).resolve().parents[1] / "data_snapshots"
@@ -58,8 +60,11 @@ def transaction(action):
 
 
 def initialize():
-    from portfolio_app.store import CREATE_RUNS_SQL, CREATE_RESULTS_SQL, CREATE_CODE_SQL
+    from portfolio_app.store import CREATE_CODE_SQL, CREATE_RESULTS_SQL, CREATE_RUNS_SQL
+
+    from .forecast import SCHEMA as FORECAST_SCHEMA
     from .input_store import SCHEMA as INPUT_SCHEMA
+    from .updates import SCHEMA as UPDATE_SCHEMA
 
     def action(cur):
         cur.execute("CREATE SCHEMA IF NOT EXISTS mart")
@@ -68,6 +73,12 @@ def initialize():
         cur.execute(CREATE_CODE_SQL)
         cur.execute(SCHEMA)
         cur.execute(INPUT_SCHEMA)
+        cur.execute(UPDATE_SCHEMA)
+
+        cur.execute(FORECAST_SCHEMA)
+        cur.execute(
+            Path(__file__).with_name("database.sql").read_text(encoding="utf-8")
+        )
         cur.execute("""DO $$ BEGIN
             IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='app.jobs'::regclass AND conname='jobs_input_snapshot_fk') THEN
                 ALTER TABLE app.jobs ADD CONSTRAINT jobs_input_snapshot_fk FOREIGN KEY(snapshot_id) REFERENCES app.input_snapshots;
@@ -81,27 +92,26 @@ def initialize():
 
 
 def create_portfolio(name, config):
-    if not isinstance(config, PortfolioConfig) or not name.strip() or len(name) > 200:
+    if not isinstance(config, PortfolioConfig) or not isinstance(name, str):
         raise ValueError("Ожидаются корректная конфигурация и название портфеля")
     portfolio_id, version_id = str(uuid4()), str(uuid4())
 
     def action(cur):
         cur.execute(
-            "INSERT INTO app.portfolios(portfolio_id,name) VALUES(%s,%s)",
-            (portfolio_id, name.strip()),
-        )
-        cur.execute(
-            "INSERT INTO app.portfolio_versions(version_id,portfolio_id,config) VALUES(%s,%s,%s)",
-            (version_id, portfolio_id, Json(config.to_dict())),
+            "CALL app.create_portfolio(%s::uuid,%s::uuid,%s,%s::jsonb)",
+            (portfolio_id, version_id, name.strip(), Json(config.to_dict())),
         )
 
-    transaction(action)
+    try:
+        transaction(action)
+    except CheckViolation as error:
+        raise ValueError(error.diag.message_primary) from None
     return {"portfolio_id": portfolio_id, "version_id": version_id}
 
 
 def add_version(portfolio_id, config):
     if not isinstance(config, PortfolioConfig):
-        raise ValueError("Ожидается проверенная конфигурация PortfolioConfig")
+        raise ValueError("Ожидается проверенная конфигурация PortfolioConfig")  # noqa: TRY004 — ошибка параметров сервиса
     version = str(uuid4())
     transaction(
         lambda cur: cur.execute(
@@ -116,9 +126,9 @@ def snapshot_path(snapshot_id):
     return DATA_ROOT / str(UUID(snapshot_id))
 
 
-def enqueue(version_id, snapshot_id):
+def enqueue(version_id, snapshot_id, *, register_on_disk=True):
     manifest = snapshot_path(snapshot_id) / "manifest.json"
-    if manifest.is_file():
+    if register_on_disk and manifest.is_file():
         from .input_store import register_snapshot
 
         register_snapshot(snapshot_path(snapshot_id))
@@ -127,14 +137,20 @@ def enqueue(version_id, snapshot_id):
         from .input_store import database_manifest_hash
 
         manifest_hash = database_manifest_hash(snapshot_id)
-    job_id = str(uuid4())
-    transaction(
-        lambda cur: cur.execute(
-            "INSERT INTO app.jobs(job_id,version_id,snapshot_id,manifest_sha256) VALUES(%s,%s,%s,%s)",
-            (job_id, str(UUID(version_id)), str(UUID(snapshot_id)), manifest_hash),
+    version_id = str(UUID(version_id))
+    snapshot_id = str(UUID(snapshot_id))
+
+    def create(cur):
+        cur.execute(
+            "SELECT app.enqueue_calculation(%s,%s,%s,%s) AS job_id",
+            (str(uuid4()), version_id, snapshot_id, manifest_hash),
         )
-    )
-    return job_id
+        return str(cur.fetchone()["job_id"])
+
+    try:
+        return transaction(create)
+    except CheckViolation as error:
+        raise ValueError(error.diag.message_primary) from None
 
 
 def get_job(job_id):
@@ -151,20 +167,9 @@ def get_job(job_id):
 def list_portfolios(limit=100):
     def action(cur):
         cur.execute(
-            "SELECT * FROM app.portfolios ORDER BY created_at DESC LIMIT %s",
+            "SELECT * FROM app.portfolio_list ORDER BY created_at DESC LIMIT %s",
             (min(max(int(limit), 1), 1000),),
         )
-        return [dict(row) for row in cur.fetchall()]
-
-    return transaction(action)
-
-
-def list_instruments():
-    def action(cur):
-        cur.execute("""SELECT i.ticker,i.instrument_name,min(p.trading_date) AS history_start,
-                              max(p.trading_date) AS history_end,count(p.trading_date) AS observations
-                       FROM core.instruments i LEFT JOIN core.market_prices p USING(instrument_id)
-                       GROUP BY i.instrument_id,i.ticker,i.instrument_name ORDER BY i.ticker""")
         return [dict(row) for row in cur.fetchall()]
 
     return transaction(action)
@@ -176,9 +181,8 @@ def read_results(run_id, dataset="daily", offset=0, limit=1000):
 
     def action(cur):
         cur.execute(
-            """SELECT payload FROM mart.experiment_results
-                       WHERE run_id=%s AND dataset=%s ORDER BY row_number LIMIT %s OFFSET %s""",
-            (str(UUID(run_id)), dataset, limit, offset),
+            "SELECT payload FROM app.read_run_results(%s::uuid,%s,%s,%s)",
+            (str(UUID(run_id)), dataset, offset, limit),
         )
         return [row["payload"] for row in cur.fetchall()]
 
@@ -241,10 +245,9 @@ def read_logs(job_id, after=0, limit=100):
 def cancel_queued(job_id):
     def action(cur):
         cur.execute(
-            "UPDATE app.jobs SET status='cancelled',finished_at=now() WHERE job_id=%s AND status='queued' RETURNING job_id",
-            (str(UUID(job_id)),),
+            "SELECT app.cancel_calculation(%s) AS cancelled", (str(UUID(job_id)),)
         )
-        return cur.fetchone() is not None
+        return cur.fetchone()["cancelled"]
 
     return transaction(action)
 
@@ -270,28 +273,5 @@ def list_jobs(limit=100):
             (min(max(int(limit), 1), 1000),),
         )
         return [dict(row) for row in cur.fetchall()]
-
-    return transaction(action)
-
-
-def fail_stale_jobs(seconds=3600):
-    """Ручное восстановление после подтверждения остановки работника без автоматического повторного расчёта."""
-    if seconds < 300:
-        raise ValueError(
-            "Период ожидания перед восстановлением должен быть не менее пяти минут"
-        )
-
-    def action(cur):
-        cur.execute(
-            "UPDATE app.jobs SET status='failed',finished_at=now(),error='Работник давно не обновлял отметку активности; требуется ручная проверка'\n                       WHERE status='running' AND heartbeat < now() - %s * interval '1 second' RETURNING job_id",
-            (seconds,),
-        )
-        ids = [str(row["job_id"]) for row in cur.fetchall()]
-        for job_id in ids:
-            cur.execute(
-                "INSERT INTO app.job_logs(job_id,level,message) VALUES(%s,'ERROR','Оператор отметил задание прекратившего работу исполнителя как неуспешное')",
-                (job_id,),
-            )
-        return ids
 
     return transaction(action)

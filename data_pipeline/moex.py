@@ -1,17 +1,17 @@
-import requests
+from datetime import timedelta
+
 import pandas as pd
+import requests
 
-from datetime import date, timedelta
-
-from portfolio_app.db import get_connection
-
+from portfolio_app.db import write_rows
+from portfolio_app.settings import SETTINGS
 
 REQUEST_TIMEOUT = 30
 REQUEST_RETRIES = 3
 RETRY_DELAYS = [2, 5, 10]
 
 
-TICKER_ALIASES = {"TCSG": ("TCSG", "T", "2024-11-28")}
+TICKER_ALIASES = SETTINGS["ticker_aliases"]
 
 
 def request_json(url, params):
@@ -92,8 +92,12 @@ def load_moex_part(ticker, date_from, date_till):
 
         candles = data.get("candles")
 
-        if not candles:
-            break
+        if (
+            not isinstance(candles, dict)
+            or not isinstance(candles.get("data"), list)
+            or not candles.get("columns")
+        ):
+            raise ValueError("MOEX вернула некорректный блок свечей")
 
         rows = candles.get("data", [])
         columns = candles.get("columns", [])
@@ -182,9 +186,6 @@ def save_to_raw(df):
     if df.empty:
         return
 
-    connection = get_connection()
-    cursor = connection.cursor()
-
     query = """
         INSERT INTO raw.moex_candles (
             open,
@@ -220,34 +221,20 @@ def save_to_raw(df):
             loaded_at = CURRENT_TIMESTAMP;
     """
 
-    try:
-        for _, row in df.iterrows():
-            cursor.execute(
-                query,
-                (
-                    row["open"],
-                    row["close"],
-                    row["high"],
-                    row["low"],
-                    row["value"],
-                    row["volume"],
-                    row["begin"],
-                    row["end"],
-                    row["ticker"],
-                ),
-            )
-
-        connection.commit()
-
-        print(f"MOEX: сохранено/обновлено строк: {len(df)}")
-
-    except Exception:
-        connection.rollback()
-        raise
-
-    finally:
-        cursor.close()
-        connection.close()
+    columns = [
+        "open",
+        "close",
+        "high",
+        "low",
+        "value",
+        "volume",
+        "begin",
+        "end",
+        "ticker",
+    ]
+    rows = df[columns].itertuples(index=False, name=None)
+    write_rows(query, rows)
+    print(f"MOEX: сохранено/обновлено строк: {len(df)}")
 
 
 def load_data_index(index_code, date_from, date_till):
@@ -278,8 +265,12 @@ def load_data_index(index_code, date_from, date_till):
 
         candles = data.get("candles")
 
-        if not candles:
-            break
+        if (
+            not isinstance(candles, dict)
+            or not isinstance(candles.get("data"), list)
+            or not candles.get("columns")
+        ):
+            raise ValueError("MOEX вернула некорректный блок свечей индекса")
 
         rows = candles.get("data", [])
         columns = candles.get("columns", [])
@@ -321,9 +312,6 @@ def save_index_to_raw(df):
     if df.empty:
         return
 
-    connection = get_connection()
-    cursor = connection.cursor()
-
     query = """
         INSERT INTO raw.moex_indices (
             index_code,
@@ -341,84 +329,8 @@ def save_index_to_raw(df):
             loaded_at = CURRENT_TIMESTAMP;
     """
 
-    try:
-        for _, row in df.iterrows():
-            cursor.execute(
-                query, (row["index_code"], row["trading_date"], row["close"])
-            )
-
-        connection.commit()
-
-        print(f"MOEX индекс: сохранено/обновлено строк: {len(df)}")
-
-    except Exception:
-        connection.rollback()
-        raise
-
-    finally:
-        cursor.close()
-        connection.close()
-
-
-if __name__ == "__main__":
-    tickers = [
-        "SBER",
-        "GAZP",
-        "LKOH",
-        "GMKN",
-        "YDEX",
-        "ROSN",
-        "NVTK",
-        "TATN",
-        "MGNT",
-        "MTSS",
-        "MOEX",
-        "VTBR",
-        "AFLT",
-        "ALRS",
-        "CHMF",
-        "NLMK",
-        "PLZL",
-        "PHOR",
-        "SNGS",
-        "SNGSP",
-        "TCSG",
-        "OZON",
-        "RUAL",
-        "PIKK",
-        "IRAO",
-    ]
-
-    date_from = "2020-01-01"
-    date_till = date.today()
-
-    data = []
-
-    for ticker in tickers:
-        print(f"Загружаем {ticker}...")
-
-        df_ticker = load_data_moex(ticker, date_from, date_till)
-
-        if df_ticker.empty:
-            print(f"{ticker}: данных нет")
-            continue
-
-        data.append(df_ticker)
-
-        print(f"{ticker}: {len(df_ticker)} строк")
-
-    if data:
-        df = pd.concat(data, ignore_index=True)
-
-        print("\nИтог:")
-        print(f"Всего строк: {len(df)}")
-
-        print(f"Компаний: {df['ticker'].nunique()}")
-
-        print("\nКоличество записей по компаниям:")
-
-        print(df.groupby("ticker").size())
-
-        print("\nПропуски:")
-
-        print(df.isna().sum())
+    rows = df[["index_code", "trading_date", "close"]].itertuples(
+        index=False, name=None
+    )
+    write_rows(query, rows)
+    print(f"MOEX индекс: сохранено/обновлено строк: {len(df)}")

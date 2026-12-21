@@ -1,0 +1,108 @@
+{
+  "web_access": {
+    "analyst": "",
+    "admin": ""
+  },
+  "database": {
+    "host": "localhost",
+    "port": 5432,
+    "database": "portfolio",
+    "user": "postgres",
+    "password": "",
+    "connect_timeout": 10
+  },
+  "tbank_token": "",
+  "companies": {
+    "SBER": "Сбербанк",
+    "GAZP": "Газпром",
+    "LKOH": "ЛУКОЙЛ",
+    "GMKN": "Норникель",
+    "YDEX": "Яндекс",
+    "ROSN": "Роснефть",
+    "NVTK": "Новатэк",
+    "TATN": "Татнефть",
+    "MGNT": "Магнит",
+    "MTSS": "МТС",
+    "MOEX": "Московская биржа",
+    "VTBR": "ВТБ",
+    "AFLT": "Аэрофлот",
+    "ALRS": "Алроса",
+    "CHMF": "Северсталь",
+    "NLMK": "НЛМК",
+    "PLZL": "Полюс",
+    "PHOR": "ФосАгро",
+    "SNGS": "Сургутнефтегаз",
+    "SNGSP": "Сургутнефтегаз-п",
+    "TCSG": "Т-Технологии",
+    "OZON": "Ozon",
+    "RUAL": "Русал",
+    "PIKK": "ПИК",
+    "IRAO": "Интер РАО"
+  },
+  "ticker_aliases": {
+    "TCSG": [
+      "TCSG",
+      "T",
+      "2024-11-28"
+    ]
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8050
+  },
+  "data": {
+    "start": "2020-01-01",
+    "currencies": [
+      "USD",
+      "EUR",
+      "CNY",
+      "GBP",
+      "JPY",
+      "CHF",
+      "TRY",
+      "AED",
+      "KZT",
+      "INR"
+    ],
+    "indices": [
+      "IMOEX"
+    ],
+    "metals": [
+      "GOLD",
+      "SILVER",
+      "PLATINUM",
+      "PALLADIUM"
+    ],
+    "maturities": [
+      0.25,
+      0.5,
+      0.75,
+      1,
+      2,
+      3,
+      5,
+      7,
+      10,
+      15,
+      20,
+      30
+    ]
+  },
+  "presets": {
+    "conservative": 0.2,
+    "balanced": 0.5,
+    "aggressive": 0.8
+  },
+  "portfolio": {
+    "capital": 100000,
+    "preset": "balanced",
+    "max_weight": 0.1,
+    "method": "equal_weight",
+    "rebalance_sessions": 21,
+    "lookback": 126,
+    "commission": 0.001,
+    "slippage": 0,
+    "dividend_tax": 0,
+    "return_mode": "total_return"
+  }
+}

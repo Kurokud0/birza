@@ -1,9 +1,12 @@
-from portfolio_app.cli import RussianArgumentParser
 import json
+from datetime import date, timedelta
 from pathlib import Path
 
-from .config import PortfolioConfig
+from portfolio_app.cli import RussianArgumentParser
+
 from . import service
+from .config import PortfolioConfig
+from .settings import DATA, TICKERS
 
 
 def main():
@@ -21,9 +24,9 @@ def main():
     divs.add_argument("csv")
     divs.add_argument("coverage")
     fetch = sub.add_parser("fetch-dividends", help="Загрузить дивиденды для проверки")
-    fetch.add_argument("--tickers", nargs="+", required=True)
-    fetch.add_argument("--start", required=True)
-    fetch.add_argument("--end", required=True)
+    fetch.add_argument("--tickers", nargs="+", default=TICKERS)
+    fetch.add_argument("--start", default=DATA["start"])
+    fetch.add_argument("--end", default=str(date.today() - timedelta(days=1)))
     create = sub.add_parser("create", help="Создать портфель из настроек")
     create.add_argument("name")
     create.add_argument("config")
@@ -98,7 +101,7 @@ def main():
         }
     elif args.command == "reconcile-inputs":
         from .data import load_snapshot, read_market, save_snapshot
-        from .reconciliation import verify_calendar, reconcile_dividends
+        from .reconciliation import reconcile_dividends, verify_calendar
 
         data = load_snapshot(service.snapshot_path(args.snapshot_id))
         data.fx = read_market().fx

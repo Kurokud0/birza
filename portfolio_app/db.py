@@ -1,33 +1,34 @@
-"""Подключение к PostgreSQL: переменные окружения имеют приоритет над локальными настройками."""
+"""Подключение к PostgreSQL из единственного рабочего файла настроек."""
 
-import json
-import os
-from pathlib import Path
+from contextvars import ContextVar
+
 import psycopg2
+from psycopg2.extras import execute_batch
+
+from .settings import load_settings
+
+WEB_ROLES = {"analyst": "birza_analyst", "admin": "birza_admin"}
+web_account = ContextVar("web_account", default=None)
 
 
 def get_connection():
-    path = Path(__file__).resolve().parents[1] / "local_db.json"
-    settings = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    names = {
-        "PGHOST": "host",
-        "PGPORT": "port",
-        "PGDATABASE": "database",
-        "PGUSER": "user",
-        "PGPASSWORD": "password",
-    }
-    for variable, parameter in names.items():
-        if variable in os.environ:
-            settings[parameter] = os.environ[variable]
-    if not settings:
-        raise RuntimeError(
-            "Настройте PostgreSQL через переменные PG* или файл local_db.json"
-        )
-    settings.setdefault("connect_timeout", 10)
-    return psycopg2.connect(**settings)
+    config = load_settings()["database"].copy()
+    account = web_account.get()
+    if account is not None:
+        role, password = account
+        config.update(user=WEB_ROLES[role], password=password)
+    return psycopg2.connect(**config)
 
 
-if __name__ == "__main__":
+def write_rows(query, rows):
+    """Записывает строки пакетами в одной транзакции; закрывает соединение при любом исходе."""
     connection = get_connection()
-    connection.close()
-    print("Подключение к PostgreSQL: успешно")
+    try:
+        with connection.cursor() as cursor:
+            execute_batch(cursor, query, rows, page_size=1000)
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()

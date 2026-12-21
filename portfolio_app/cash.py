@@ -5,17 +5,11 @@ import pandas as pd
 
 
 def session_cash_returns(calendar, rates):
-    dates = pd.date_range(calendar.min(), calendar.max(), freq="D")
-    rates = rates.sort_index()
-    aligned = (
-        rates.reindex(rates.index.union(dates)).ffill().reindex(dates).astype(float)
-    )
-    valid = np.isfinite(aligned.to_numpy()) & (aligned.to_numpy() > -100)
-    log_growth = np.log1p(np.where(valid, aligned.to_numpy() / 100, 0)) / 365.25
-    prefix = pd.Series(np.r_[0, np.cumsum(log_growth[:-1])], index=dates)
-    missing = pd.Series(np.r_[0, np.cumsum((~valid[:-1]).astype(int))], index=dates)
-    result = np.expm1(prefix.reindex(calendar).diff())
-    result[missing.reindex(calendar).diff() > 0] = np.nan
+    curve = CashCurve(calendar.min(), calendar.max(), rates.astype(float))
+    growth = curve.prefix.reindex(calendar).diff()
+    missing = curve.missing.reindex(calendar).diff() > 0
+    result = np.expm1(growth)
+    result[missing] = np.nan
     return result
 
 

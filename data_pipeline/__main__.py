@@ -1,10 +1,11 @@
 """Явный запуск этапов работы с данными. Обучение вынесено в отдельную команду исследований."""
 
-from portfolio_app.cli import RussianArgumentParser
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from time import perf_counter
+
+from portfolio_app.cli import RussianArgumentParser
 
 WORK_DIR = Path(__file__).resolve().parents[1]
 STEPS = {
@@ -12,7 +13,6 @@ STEPS = {
     "transform": "data_pipeline.transform",
     "quality": "data_pipeline.quality",
 }
-DEFAULT_STEPS = ["etl", "transform", "quality"]
 
 
 def main(argv=None):
@@ -21,7 +21,7 @@ def main(argv=None):
         "--steps",
         nargs="+",
         choices=STEPS,
-        default=DEFAULT_STEPS,
+        default=list(STEPS),
         help="Этапы загрузки, преобразования и проверки",
     )
     parser.add_argument(

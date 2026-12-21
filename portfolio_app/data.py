@@ -1,16 +1,16 @@
 """Версионные снимки входов. Исходные рыночные таблицы используются только на чтение."""
 
-from dataclasses import dataclass
 import hashlib
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
 import numpy as np
 import pandas as pd
 
-from portfolio_app.math import validate_price_jumps
 from portfolio_app.db import get_connection
+from portfolio_app.math import validate_price_jumps
 
 DIVIDEND_COLUMNS = ["event_id", "ticker", "ex_date", "payment_date", "amount", "source"]
 
@@ -79,14 +79,10 @@ def validate_dividends(frame):
         or frame[["event_id", "ticker", "source"]].isna().any().any()
     ):
         raise ValueError("Повторяющиеся или неидентифицированные дивидендные события")
-    if (
-        frame[["event_id", "ticker", "source"]]
-        .astype(str)
-        .apply(lambda s: s.str.strip().eq(""))
-        .any()
-        .any()
-    ):
-        raise ValueError("Идентификатор и источник дивиденда не могут быть пустыми")
+    for column in ["event_id", "ticker", "source"]:
+        empty = frame[column].astype(str).str.strip().eq("")
+        if empty.any():
+            raise ValueError("Идентификатор и источник дивиденда не могут быть пустыми")
     amount = pd.to_numeric(frame.amount, errors="coerce")
     if not np.isfinite(amount).all() or (amount <= 0).any():
         raise ValueError(

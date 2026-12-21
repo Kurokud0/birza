@@ -5,9 +5,10 @@ from pathlib import Path
 from uuid import UUID
 
 import pandas as pd
-from psycopg2.extras import Json, execute_values
+from psycopg2.extras import Json, RealDictCursor, execute_values
 
 from portfolio_app.store import frame_batches
+
 from .data import MarketData, load_snapshot
 from .service import transaction
 
@@ -24,7 +25,7 @@ CREATE TABLE IF NOT EXISTS app.input_rows (
 """
 
 
-def register_snapshot(directory):
+def register_snapshot(directory, connection=None):
     path = Path(directory)
     data = load_snapshot(path)
     snapshot_id = str(UUID(path.name))
@@ -79,7 +80,10 @@ def register_snapshot(directory):
                 )
         return snapshot_id
 
-    return transaction(action)
+    if connection is None:
+        return transaction(action)
+    with connection.cursor(cursor_factory=RealDictCursor) as cur:
+        return action(cur)
 
 
 def database_manifest_hash(snapshot_id):

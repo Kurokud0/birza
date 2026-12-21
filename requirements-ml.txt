@@ -1,4 +1,4 @@
--r requirements.txt
+# TFT/LightGBM для рабочего прогноза; Stable-Baselines3 и Gymnasium для исследований RL.
 torch==2.14.1
 stable-baselines3==2.9.0
 gymnasium==1.4.0

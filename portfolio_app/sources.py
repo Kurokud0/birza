@@ -1,10 +1,8 @@
 """Согласование источников и явный импорт дивидендов без изменения исходных таблиц."""
 
-from datetime import datetime, timezone
 import json
-import os
 import re
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import numpy as np
@@ -23,10 +21,12 @@ def download_tbank_dividends(tickers, start, end, output_root="research_runs"):
         not re.fullmatch(r"[A-Z0-9]+", ticker) for ticker in tickers
     ) or date.fromisoformat(start) > date.fromisoformat(end):
         raise ValueError("Некорректные тикеры или диапазон дат")
-    token = os.environ.get("TINVEST_TOKEN")
+    from .settings import tbank_token
+
+    token = tbank_token()
     if not token:
         raise ValueError(
-            "!!!Задайте TINVEST_TOKEN локально, не помещайте токены API в настройки проекта или чат!!!"
+            "Заполните tbank_token в локальном settings.json"
         )
     from uuid import uuid4
 
@@ -34,6 +34,11 @@ def download_tbank_dividends(tickers, start, end, output_root="research_runs"):
     root.mkdir(parents=True)
     base = "https://invest-public-api.tbank.ru/rest/tinkoff.public.invest.api.contract.v1.InstrumentsService/"
     with requests.Session() as session:
+        bundle = (
+            Path(__file__).resolve().parents[1] / "research_runs/tbank-ca-bundle.pem"
+        )
+        if bundle.is_file():
+            session.verify = str(bundle)
         session.headers.update({"Authorization": f"Bearer {token}"})
 
         def call(method, body):
@@ -69,7 +74,7 @@ def download_tbank_dividends(tickers, start, end, output_root="research_runs"):
                 "ticker": ticker,
                 "instrument": instrument,
                 "source": base + "GetDividends",
-                "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                "retrieved_at": datetime.now(UTC).isoformat(),
                 "requested_start": start,
                 "requested_end": end,
                 "review_status": "unverified",
@@ -145,7 +150,7 @@ def reconcile_tcsg(data):
             "verified_overlap_sessions": len(overlap),
             "old_source": old_url,
             "new_source": new_url,
-            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "retrieved_at": datetime.now(UTC).isoformat(),
             "volume": "Без изменений: объёмы официальных свечей сохранены в исходном масштабе источника",
             "evidence": json.loads(
                 overlap[["trading_date", "close_old", "close_new"]].to_json(

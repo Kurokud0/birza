@@ -5,8 +5,7 @@ import cbrapi as cbr
 import pandas as pd
 import requests
 
-from portfolio_app.db import get_connection
-
+from portfolio_app.db import write_rows
 
 REQUEST_TIMEOUT = 30
 RETRIES = 3
@@ -259,9 +258,6 @@ def save_raw(df, table, columns, conflict, update):
     if df.empty:
         return
 
-    connection = get_connection()
-    cursor = connection.cursor()
-
     fields = ", ".join(columns)
     placeholders = ", ".join(["%s"] * len(columns))
 
@@ -273,19 +269,8 @@ def save_raw(df, table, columns, conflict, update):
         loaded_at = CURRENT_TIMESTAMP
     """
 
-    try:
-        for _, row in df.iterrows():
-            cursor.execute(query, tuple(row[column] for column in columns))
-
-        connection.commit()
-
-    except Exception:
-        connection.rollback()
-        raise
-
-    finally:
-        cursor.close()
-        connection.close()
+    rows = df[columns].itertuples(index=False, name=None)
+    write_rows(query, rows)
 
 
 def save_currency_to_raw(df):
@@ -334,54 +319,3 @@ def save_zcyc_to_raw(df):
     )
 
     print(f"Бескупонная кривая: {len(df)} строк")
-
-
-if __name__ == "__main__":
-    date_from = "2020-01-01"
-    date_till = "2026-09-21"
-
-    currencies = ["USD", "EUR", "CNY", "GBP", "JPY", "CHF", "TRY", "AED", "KZT", "INR"]
-
-    print("CBR: ВАЛЮТЫ")
-
-    for currency in currencies:
-        try:
-            df = load_data_cbr(currency, date_from, date_till)
-
-            print(f"{currency}: {len(df)} строк")
-
-        except Exception as error:
-            print(f"{currency}: ошибка — {error}")
-
-    print("\nCBR: МЕТАЛЛЫ")
-
-    try:
-        df = load_data_metals(date_from, date_till)
-        print(f"Металлы: {len(df)} строк")
-
-    except Exception as error:
-        print(f"Металлы: ошибка — {error}")
-
-    print("\nCBR: КЛЮЧЕВАЯ СТАВКА")
-
-    try:
-        df = load_data_key_rate(date_from, date_till)
-        print(f"Ключевая ставка: {len(df)} строк")
-
-    except Exception as error:
-        print(f"Ключевая ставка: ошибка — {error}")
-
-    print("\nЦБ: бескупонная кривая")
-
-    try:
-        df = load_data_zcyc(date_from, date_till)
-
-        print(f"Бескупонная кривая: {len(df)} строк")
-
-        if not df.empty:
-            print(f"Период: {df['date'].min()} → {df['date'].max()}")
-
-            print("Сроки:", sorted(df["maturity_years"].unique()))
-
-    except Exception as error:
-        print(f"Бескупонная кривая: ошибка — {error}")

@@ -255,6 +255,7 @@ def main():
     print(f"Период по котировкам БД: {start} → {end}")
     print(
         "Источник: cbr.ru/hd_base/zcyc_params; опубликованная доходность в % годовых."
+    )
 
     session = requests.Session()
     retry = Retry(

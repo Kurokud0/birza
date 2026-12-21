@@ -1,9 +1,10 @@
 """Одно задание на запуск с атомарным получением. Внешний процесс может повторять вызов."""
 
-from uuid import uuid4
 import hashlib
+from uuid import uuid4
 
 from portfolio_app.store import save_experiment
+
 from .config import PortfolioConfig
 from .data import load_snapshot
 from .engine import calculate
